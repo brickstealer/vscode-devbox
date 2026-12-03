@@ -526,7 +526,9 @@ main() {
     fi
 
     cat <<EOF > /etc/environment
-PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${dotnet_root}:/home/dev/.dotnet/tools"
+PATH="/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${dotnet_root}:/home/dev/.dotnet/tools"
+RUSTUP_HOME="/usr/local/rustup"
+CARGO_HOME="/usr/local/cargo"
 DOTNET_ROOT="${dotnet_root}"
 DOTNET_CLI_TELEMETRY_OPTOUT="1"
 NVM_DIR="/home/dev/.nvm"

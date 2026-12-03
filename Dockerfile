@@ -1,10 +1,12 @@
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
-    DOTNET_ROOT=/usr/lib/dotnet \
+    DOTNET_ROOT=/usr/share/dotnet \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     NVM_DIR=/home/dev/.nvm \
-    PATH="/usr/lib/dotnet:/home/dev/.dotnet/tools:${PATH}"
+    RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH="/usr/local/cargo/bin:/usr/share/dotnet:/home/dev/.dotnet/tools:${PATH}"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openssh-server \
@@ -20,20 +22,34 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gnupg \
     libicu74 \
     libatomic1 \
-    && wget -q https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb -O /tmp/packages-microsoft-prod.deb \
-    && dpkg -i /tmp/packages-microsoft-prod.deb \
-    && rm -f /tmp/packages-microsoft-prod.deb \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends dotnet-sdk-10.0 \
-    && REAL_DOTNET_ROOT="$(dirname "$(readlink -f "$(command -v dotnet)")")" \
-    && if [ "$REAL_DOTNET_ROOT" != "/usr/share/dotnet" ] && [ ! -e /usr/share/dotnet ]; then \
-        ln -s "$REAL_DOTNET_ROOT" /usr/share/dotnet; \
-    fi \
-    && if [ "$REAL_DOTNET_ROOT" != "/usr/lib/dotnet" ] && [ ! -e /usr/lib/dotnet ]; then \
-        ln -s "$REAL_DOTNET_ROOT" /usr/lib/dotnet; \
-    fi \
+    build-essential \
+    pkg-config \
+    libssl-dev \
+    python3 \
+    python3-venv \
+    python3-pip \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /run/sshd
+
+# .NET SDK через официальный dotnet-install.sh (последний SDK канала, а не устаревший пакет из apt)
+ARG DOTNET_CHANNEL=10.0
+RUN curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
+    && bash /tmp/dotnet-install.sh --channel "${DOTNET_CHANNEL}" --install-dir /usr/share/dotnet \
+    && rm -f /tmp/dotnet-install.sh \
+    && ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet \
+    && ln -sfn /usr/share/dotnet /usr/lib/dotnet \
+    && dotnet --info | head -n 20
+
+# uv / uvx в /usr/local/bin
+RUN curl -LsSf https://astral.sh/uv/install.sh \
+    | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
+    && uv --version
+
+# Rust (rustup + cargo) системно в /usr/local/rustup и /usr/local/cargo
+RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
+    | sh -s -- -y --no-modify-path --profile default --default-toolchain stable \
+    && rustup component add rust-analyzer \
+    && rustc --version && cargo --version
 
 # Переименовываем и юзера, и группу с UID/GID 1000 в dev
 RUN if id -u 1000 >/dev/null 2>&1; then \
@@ -46,7 +62,7 @@ RUN if id -u 1000 >/dev/null 2>&1; then \
     fi \
     && echo "dev ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/dev \
     && mkdir -p /home/dev/.ssh /home/dev/.vscode-server /home/dev/.gemini /home/dev/.config/antigravity /home/dev/.nvm /home/dev/.nuget /workspace \
-    && chown -R dev:dev /home/dev /workspace \
+    && chown -R dev:dev /home/dev /workspace /usr/local/rustup /usr/local/cargo \
     && chmod 700 /home/dev/.ssh
 
 # Ставим nvm, свежий Node LTS и pnpm в эталонную папку
@@ -64,7 +80,9 @@ RUN REAL_DOTNET_ROOT="$(dirname "$(readlink -f "$(command -v dotnet)")")" && cat
 
 export DOTNET_ROOT=${REAL_DOTNET_ROOT}
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
-export PATH="\$DOTNET_ROOT:\$HOME/.dotnet/tools:\$PATH"
+export RUSTUP_HOME=/usr/local/rustup
+export CARGO_HOME=/usr/local/cargo
+export PATH="/usr/local/cargo/bin:\$DOTNET_ROOT:\$HOME/.dotnet/tools:\$PATH"
 export NVM_DIR="\$HOME/.nvm"
 [ -s "\$NVM_DIR/nvm.sh" ] && \. "\$NVM_DIR/nvm.sh"
 [ -s "\$NVM_DIR/bash_completion" ] && \. "\$NVM_DIR/bash_completion"
