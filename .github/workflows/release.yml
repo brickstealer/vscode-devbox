@@ -116,9 +116,20 @@ jobs:
             printf '\n%s\n' "${GENERATED_NOTES}" >> "${NOTES_FILE}"
           fi
 
-          gh release create "${TAG}" \
-            "vscode-devbox-${TAG}.tar.gz" \
-            "vscode-devbox-${TAG}.tar.gz.sha256" \
-            --title "vscode-devbox ${TAG}" \
-            --notes-file "${NOTES_FILE}" \
-            ${PRERELEASE_FLAG}
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" \
+              --title "vscode-devbox ${TAG}" \
+              --notes-file "${NOTES_FILE}" \
+              ${PRERELEASE_FLAG}
+            gh release upload "${TAG}" \
+              "vscode-devbox-${TAG}.tar.gz" \
+              "vscode-devbox-${TAG}.tar.gz.sha256" \
+              --clobber
+          else
+            gh release create "${TAG}" \
+              "vscode-devbox-${TAG}.tar.gz" \
+              "vscode-devbox-${TAG}.tar.gz.sha256" \
+              --title "vscode-devbox ${TAG}" \
+              --notes-file "${NOTES_FILE}" \
+              ${PRERELEASE_FLAG}
+          fi
