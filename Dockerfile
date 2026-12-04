@@ -86,6 +86,9 @@ export PATH="/usr/local/cargo/bin:\$DOTNET_ROOT:\$HOME/.dotnet/tools:\$PATH"
 export NVM_DIR="\$HOME/.nvm"
 [ -s "\$NVM_DIR/nvm.sh" ] && \. "\$NVM_DIR/nvm.sh"
 [ -s "\$NVM_DIR/bash_completion" ] && \. "\$NVM_DIR/bash_completion"
+if [[ \$- == *i* ]] && [ "\$PWD" = "\$HOME" ] && [ -d /workspace ] && [ -z "\${VSCODE_IPC_HOOK_CLI:-}" ]; then
+    cd /workspace
+fi
 EOF
 
 # Сетевой стек отдельным слоем, чтобы не инвалидировать кэш .NET и nvm
