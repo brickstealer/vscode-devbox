@@ -41,6 +41,18 @@ get_ipset_ttl() {
     validate_ttl "IPSET_TTL" "${IPSET_TTL:-3600}"
 }
 
+get_dns_via_socks_mode() {
+    case "${DNS_VIA_SOCKS:-auto}" in
+        auto|AUTO|"") printf 'auto\n' ;;
+        true|TRUE|1|yes|YES) printf 'true\n' ;;
+        false|FALSE|0|no|NO) printf 'false\n' ;;
+        *)
+            echo "Error: DNS_VIA_SOCKS must be 'auto', 'true', or 'false' (got '${DNS_VIA_SOCKS}')." >&2
+            return 1
+            ;;
+    esac
+}
+
 configure_ssh_keys() {
     if [ -n "${SSH_PUBLIC_KEY:-}" ]; then
         local ssh_dir
@@ -246,31 +258,45 @@ configure_smartdns_file() {
         printf '\nforce-qtype-SOA 64 65\n' >> "$SMARTDNS_CONF_FILE"
     fi
 
-    local proxy_all_dns=false
-    if is_truthy "${PROXY_ENABLED:-true}" && is_truthy "${PROXY_ALL:-false}"; then
-        proxy_all_dns=true
-    fi
+    local dns_via_socks_mode
+    local want_dns_via_socks=false
+    dns_via_socks_mode="$(get_dns_via_socks_mode)"
 
-    # Обновляем блок апстримов, если заданы DNS-переменные в .env или включён PROXY_ALL=true;
+    case "$dns_via_socks_mode" in
+        true)
+            want_dns_via_socks=true
+            ;;
+        false)
+            want_dns_via_socks=false
+            ;;
+        auto)
+            if is_truthy "${PROXY_ENABLED:-true}" && is_truthy "${PROXY_ALL:-false}"; then
+                want_dns_via_socks=true
+            elif [ -n "${DNS_ENCRYPTED_SERVERS:-}" ] && is_truthy "${DNS_ENCRYPTED_VIA_SOCKS:-false}"; then
+                want_dns_via_socks=true
+            fi
+            ;;
+    esac
+
+    # Обновляем блок апстримов, если заданы DNS-переменные в .env или DNS нужно гнать через SOCKS5;
     # иначе SmartDNS читает настройки серверов напрямую из smartdns.conf
-    if [ -n "${UPSTREAM_DNS:-}" ] || [ -n "${DNS_ENCRYPTED_SERVERS:-}" ] || [ "$proxy_all_dns" = "true" ]; then
+    if [ -n "${UPSTREAM_DNS:-}" ] || [ -n "${DNS_ENCRYPTED_SERVERS:-}" ] || [ "$want_dns_via_socks" = "true" ]; then
         local proxy_flag=""
         local socks_ip socks_port socks_type
-        local want_dns_via_socks=false
-
-        if [ "$proxy_all_dns" = "true" ] || { [ -n "${DNS_ENCRYPTED_SERVERS:-}" ] && is_truthy "${DNS_ENCRYPTED_VIA_SOCKS:-false}"; }; then
-            want_dns_via_socks=true
-        fi
 
         if [ "$want_dns_via_socks" = "true" ]; then
-            socks_ip="$(get_configured_socks_ip || true)"
-            socks_port="$(read_redsocks_value port)"
-            socks_type="$(read_redsocks_value type)"
-            if [ -n "$socks_ip" ] && [ "$socks_type" = "socks5" ]; then
-                upstream_block="${upstream_block}proxy-server socks5://${socks_ip}:${socks_port:-10808} -name env_socks"$'\n'
-                proxy_flag=" -proxy env_socks"
+            if is_truthy "${PROXY_ENABLED:-true}"; then
+                socks_ip="$(get_configured_socks_ip || true)"
+                socks_port="$(read_redsocks_value port)"
+                socks_type="$(read_redsocks_value type)"
+                if [ -n "$socks_ip" ] && [ "$socks_type" = "socks5" ]; then
+                    upstream_block="${upstream_block}proxy-server socks5://${socks_ip}:${socks_port:-10808} -name env_socks"$'\n'
+                    proxy_flag=" -proxy env_socks"
+                else
+                    echo "Warning: DNS via SOCKS requested, but no active SOCKS5 proxy is configured; using direct DNS upstreams" >&2
+                fi
             else
-                echo "Warning: DNS via SOCKS requested, but no active SOCKS5 proxy is configured; using direct DNS upstreams" >&2
+                echo "Warning: DNS_VIA_SOCKS=true ignored because PROXY_ENABLED=false; using direct DNS upstreams" >&2
             fi
         fi
 
@@ -603,8 +629,10 @@ EOF
     mkdir -p /var/log/smartdns
     if is_truthy "${VERBOSE_LOGS:-true}"; then
         local proxy_domains_count=0
+        local dns_via_socks_mode_log
+        dns_via_socks_mode_log="$(get_dns_via_socks_mode)"
         proxy_domains_count="$(grep -cE '^[[:space:]]*ipset[[:space:]]+/.+/special_proxy' "$SMARTDNS_CONF_FILE" || true)"
-        log_info "Starting SmartDNS (cache: ${DNS_CACHE_ENABLED:-true}, proxy_all: ${PROXY_ALL:-false}, domains in special_proxy: ${proxy_domains_count})..."
+        log_info "Starting SmartDNS (cache: ${DNS_CACHE_ENABLED:-true}, proxy_all: ${PROXY_ALL:-false}, dns_via_socks: ${dns_via_socks_mode_log}, domains in special_proxy: ${proxy_domains_count})..."
     fi
     if ! pgrep -x smartdns >/dev/null; then
         setpriv --regid="$SMARTDNS_GROUP" --clear-groups smartdns -c "$SMARTDNS_CONF_FILE" -p "$SMARTDNS_PID_FILE"

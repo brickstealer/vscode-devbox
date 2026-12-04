@@ -17,7 +17,7 @@ Docker-окружение на базе `Ubuntu 24.04` для удалённой
   - Если `UPSTREAM_DNS` и `DNS_ENCRYPTED_SERVERS` в `.env` не заданы, `SmartDNS` просто читает конфигурацию апстримов напрямую из `smartdns.conf`.
 - **Проксирование (`redsocks` + `iptables` + `ipset`):**
   - По умолчанию (`PROXY_ALL=false`) работает селективно: `SmartDNS` добавляет IP для доменов из `smartdns.conf` (и `PROXY_EXTRA_DOMAINS`) в `ipset` `special_proxy`, `iptables` заворачивает TCP для этих IP в `redsocks` (`127.0.0.1:12345`) в обход локальных подсетей и блокирует (`REJECT`) исходящий `UDP` к ним.
-  - При `PROXY_ALL=true` весь внешний TCP-трафик контейнера (включая прямые подключения по IP) заворачивается в `redsocks`, весь внешний `UDP` режется (`REJECT`), а DNS-апстримы `SmartDNS` (при `socks5`) автоматически маршрутизируются через этот же SOCKS по TCP.
+  - При `PROXY_ALL=true` весь внешний TCP-трафик контейнера (включая прямые подключения по IP) заворачивается в `redsocks`, весь внешний `UDP` режется (`REJECT`), а DNS-апстримы `SmartDNS` (при `socks5` и `DNS_VIA_SOCKS=auto`) маршрутизируются через этот же SOCKS по TCP. Если выставить `DNS_VIA_SOCKS=false`, DNS-апстримы всегда пойдут напрямую мимо прокси.
   - IPv6 полностью блокируется в контейнере через `sysctls` и `ip6tables` (`IPV6_BLOCK`), чтобы трафик не обходил правила IPv4.
   - Работает в режиме **fail-closed**: если `PROXY_ENABLED=true`, но `SOCKS_PROXY_HOST` (или `ip` в `redsocks.conf`) не настроен либо `redsocks` не запустился, контейнер завершается с ошибкой вместо тихого пропуска трафика напрямую.
 - **Логирование (`VERBOSE_LOGS`):**
@@ -52,7 +52,8 @@ Docker-окружение на базе `Ubuntu 24.04` для удалённой
 | `GIT_USER_EMAIL` | *(пусто)* | `user.email` для `/home/dev/.gitconfig` |
 | `UPSTREAM_DNS` | *(пусто; в compose `1.1.1.1`)* | Обычный DNS-сервер (IP); при использовании `DNS_ENCRYPTED_SERVERS` служит `-bootstrap-dns` |
 | `DNS_ENCRYPTED_SERVERS` | *(пусто)* | DoH/DoT серверы через запятую (`https://...`, `tls://...`) |
-| `DNS_ENCRYPTED_VIA_SOCKS` | `false` | Проксировать DoH/DoT-запросы `SmartDNS` через SOCKS5 (`true` / `false`) |
+| `DNS_VIA_SOCKS` | `auto` | Проксирование DNS-апстримов через SOCKS5: `auto` (по `PROXY_ALL`/`DNS_ENCRYPTED_VIA_SOCKS`), `true` (всегда через SOCKS5), `false` (всегда напрямую мимо прокси) |
+| `DNS_ENCRYPTED_VIA_SOCKS` | `false` | В режиме `DNS_VIA_SOCKS=auto`: проксировать DoH/DoT-запросы `SmartDNS` через SOCKS5 (`true` / `false`) |
 | `DNS_CACHE_ENABLED` | `true` | Включить локальный DNS-кэш `SmartDNS` (`true` / `false`; при `false` каждый запрос идёт на апстрим) |
 | `DNS_CACHE_TTL` | `300` | Время жизни (в секундах) записей DNS-кэша `SmartDNS` и TTL в ответах клиентам |
 | `IPSET_TTL` | `3600` | Время жизни (в секундах) IP-адресов в `ipset special_proxy` (независимо от `DNS_CACHE_TTL`) |
